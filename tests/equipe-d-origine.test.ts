@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { BracketEntry } from "../src/bracket-generator";
-import { groupesDExAequo, RANG_SPORTIF_SEEDING_PLAN } from "../src/placement-par-rang";
+import {
+  groupesDExAequo,
+  RANG_SPORTIF_EX_AEQUO_AVANT_TIRAGE_SEEDING_PLAN,
+  RANG_SPORTIF_SEEDING_PLAN,
+} from "../src/placement-par-rang";
 import {
   applySeedingPlan,
   describeSeedingPlan,
@@ -624,6 +628,7 @@ function meilleurPossible(
   depart: Feuilles,
   reparation: readonly EchangeDeSeparation[],
   plafond: number,
+  parStatut = true,
 ): number[] | null {
   const paire = (x: string, y: string) => [x, y].sort().join("|");
   const interdites = new Set(reparation.map((e) => paire(e.deplace, e.avec)));
@@ -640,7 +645,7 @@ function meilleurPossible(
   const classes = new Map<string, number[]>();
   depart.forEach((e, f) => {
     if (e === null || (e.tieGroup ?? null) === null || (e.rank ?? 0) <= 2) return;
-    const cle = `${e.tieGroup}|${exempte(depart, f)}`;
+    const cle = parStatut ? `${e.tieGroup}|${exempte(depart, f)}` : `${e.tieGroup}`;
     classes.set(cle, [...(classes.get(cle) ?? []), f]);
   });
   const positions = [...classes.values()];
@@ -894,4 +899,209 @@ describe("groupesDExAequo", () => {
     ]);
     expect(Object.fromEntries(groupes)).toEqual({ c: 3, d: 3, e: 5 });
   });
+});
+
+const EX_AEQUO_AVANT_TIRAGE = RANG_SPORTIF_EX_AEQUO_AVANT_TIRAGE_SEEDING_PLAN;
+
+function tableauDuCfjjb541(): BracketEntry[] {
+  const noms = new Map<number, { id: string; team: string | null; origin: string }>([
+    [3, { id: "ahmed", team: "ghost-arena-a", origin: "ghost-arena" }],
+    [4, { id: "honos-4", team: "honos", origin: "honos" }],
+    [5, { id: "nadji", team: "ghost-arena-b", origin: "ghost-arena" }],
+    [7, { id: "messadi", team: "ghost-arena-a", origin: "ghost-arena" }],
+    [9, { id: "honos-9", team: "honos", origin: "honos" }],
+    [14, { id: "corentin", team: "ghost-arena-b", origin: "ghost-arena" }],
+    [15, { id: "valentin", team: null, origin: "seillans" }],
+  ]);
+  return Array.from({ length: 18 }, (_, i): BracketEntry => {
+    const rang = i + 1;
+    const nomme = noms.get(rang);
+    return {
+      registrationId: nomme?.id ?? `r${rang}`,
+      clubId: `c${rang}`,
+      teamId: nomme === undefined ? null : nomme.team,
+      originTeamId: nomme?.origin ?? `c${rang}`,
+      rank: rang,
+      tieGroup: rang >= 13 ? 13 : rang,
+    };
+  });
+}
+
+describe("ex æquo avant le tirage : un tour blanc peut changer de main entre ex æquo", () => {
+  it("témoin du CFJJB-541 : sans l'option, #3 et #14, exemptés tous les deux, se rencontrent à leur premier combat", () => {
+    const { leaves } = applySeedingPlan(
+      tableauDuCfjjb541(),
+      32,
+      SANS_TIRAGE,
+      RANG_SPORTIF_SEEDING_PLAN,
+    );
+    expect(rencontre(leaves, "ahmed", "corentin")).toBe(2);
+    expect(exemptes(leaves)).toContain("corentin");
+    expect(exemptes(leaves)).not.toContain("valentin");
+  });
+
+  it("CFJJB-541 : #14 prend la place de #15, son ex æquo, et ne peut plus rencontrer #3 qu'en demi-finale", () => {
+    const avant = applySeedingPlan(tableauDuCfjjb541(), 32, SANS_TIRAGE, RANG_SPORTIF_SEEDING_PLAN);
+    const apres = applySeedingPlan(tableauDuCfjjb541(), 32, SANS_TIRAGE, EX_AEQUO_AVANT_TIRAGE);
+    expect(rencontre(apres.leaves, "ahmed", "corentin")).toBe(4);
+    expect(rencontre(apres.leaves, "ahmed", "messadi")).toBe(5);
+    expect(rencontre(apres.leaves, "nadji", "corentin")).toBe(5);
+    expect(rencontresDOrigine(apres.leaves)).toEqual([0, 0, 0, 2]);
+    expect(apres.echanges).toEqual([
+      ...avant.echanges,
+      { deplace: "corentin", avec: "valentin", contrainte: "meme-equipe-d-origine" },
+    ]);
+    expect(feuilleDe(apres.leaves, "corentin")).toBe(feuilleDe(avant.leaves, "valentin"));
+    expect(feuilleDe(apres.leaves, "valentin")).toBe(feuilleDe(avant.leaves, "corentin"));
+    expect(exemptes(apres.leaves)).toEqual(
+      exemptes(avant.leaves)
+        .filter((id) => id !== "corentin")
+        .concat("valentin")
+        .sort(),
+    );
+    for (const id of ["r1", "r2", "ahmed", "honos-4", "nadji", "messadi", "honos-9"]) {
+      expect(feuilleDe(apres.leaves, id)).toBe(feuilleDe(avant.leaves, id));
+    }
+    expect(pairesEnDefaut(apres.leaves)).toEqual([]);
+  });
+
+  it("à cinq, tous ex æquo : #4 et #5 de même origine ne s'affrontent plus, #3 cède son tour blanc à #5", () => {
+    const entries = Array.from({ length: 5 }, (_, i): BracketEntry => ({
+      registrationId: `r${i + 1}`,
+      clubId: `c${i + 1}`,
+      teamId: `t${i + 1}`,
+      originTeamId: i >= 3 ? "origine" : `t${i + 1}`,
+      rank: i + 1,
+      tieGroup: 1,
+    }));
+    const { leaves, echanges } = applySeedingPlan(entries, 8, SANS_TIRAGE, EX_AEQUO_AVANT_TIRAGE);
+    expect(rencontre(leaves, "r4", "r5")).toBe(3);
+    expect(exemptes(leaves)).toEqual(["r1", "r2", "r5"]);
+    expect(echanges).toEqual([{ deplace: "r5", avec: "r3", contrainte: "meme-equipe-d-origine" }]);
+  });
+
+  it("à cinq, #4 et #5 à des scores distincts de #3 : le tour blanc de #3 ne bouge pas", () => {
+    const entries = Array.from({ length: 5 }, (_, i): BracketEntry => ({
+      registrationId: `r${i + 1}`,
+      clubId: `c${i + 1}`,
+      teamId: `t${i + 1}`,
+      originTeamId: i >= 3 ? "origine" : `t${i + 1}`,
+      rank: i + 1,
+      tieGroup: i >= 3 ? 4 : i + 1,
+    }));
+    const { leaves, echanges } = applySeedingPlan(entries, 8, SANS_TIRAGE, EX_AEQUO_AVANT_TIRAGE);
+    expect(rencontre(leaves, "r4", "r5")).toBe(1);
+    expect(exemptes(leaves)).toEqual(["r1", "r2", "r3"]);
+    expect(echanges).toEqual([]);
+  });
+
+  it("#1 et #2 gardent leur place et leur tour blanc, même ex æquo de tous les autres", () => {
+    const entries = Array.from({ length: 6 }, (_, i): BracketEntry => ({
+      registrationId: `r${i + 1}`,
+      clubId: `c${i + 1}`,
+      teamId: null,
+      originTeamId: i === 0 || i === 1 || i === 5 ? "origine" : `c${i + 1}`,
+      rank: i + 1,
+      tieGroup: 1,
+    }));
+    const avant = applySeedingPlan(entries, 8, SANS_TIRAGE, SANS_RECHERCHE);
+    const apres = applySeedingPlan(entries, 8, SANS_TIRAGE, EX_AEQUO_AVANT_TIRAGE);
+    for (const id of ["r1", "r2"]) {
+      expect(feuilleDe(apres.leaves, id)).toBe(feuilleDe(avant.leaves, id));
+      expect(exemptes(apres.leaves)).toContain(id);
+    }
+  });
+
+  it("le plan dit ce qu'il fait", () => {
+    expect(describeSeedingPlan(EX_AEQUO_AVANT_TIRAGE).at(-1)).toContain(
+      "un tour blanc pouvant changer de main entre eux",
+    );
+    expect(describeSeedingPlan(RANG_SPORTIF_SEEDING_PLAN).at(-1)).toContain(
+      "échanges entre ex æquo de même statut seulement",
+    );
+  });
+
+  it(
+    "3 000 tableaux au hasard : seuls des ex æquo changent de place, rien de ce que le plan a décidé ne change, les rencontres reculent",
+    () => {
+      const rng = mulberry(20261216);
+      let reculs = 0;
+      let toursBlancsCedes = 0;
+      for (let essai = 0; essai < 3000; essai++) {
+        const n = 4 + Math.floor(rng() * 37);
+        const entries = tableauAuHasard(n, rng);
+        const cas = `essai ${essai}, ${n} inscrits`;
+        const taille = tailleDe(n);
+        const avant = applySeedingPlan(entries, taille, SANS_TIRAGE, SANS_RECHERCHE);
+        const apres = applySeedingPlan(entries, taille, SANS_TIRAGE, EX_AEQUO_AVANT_TIRAGE);
+        expect(pairesEnDefaut(apres.leaves), cas).toEqual(pairesEnDefaut(avant.leaves));
+        const recul = compare(rencontresDOrigine(apres.leaves), rencontresDOrigine(avant.leaves));
+        expect(recul, cas).toBeLessThanOrEqual(0);
+        if (recul < 0) reculs += 1;
+        for (const id of ["r1", "r2"]) {
+          expect(feuilleDe(apres.leaves, id), cas).toBe(feuilleDe(avant.leaves, id));
+        }
+        expect(blocs(apres.leaves), cas).toEqual(blocs(avant.leaves));
+        expect(exemptes(apres.leaves).length, cas).toBe(exemptes(avant.leaves).length);
+        if (exemptes(apres.leaves).join() !== exemptes(avant.leaves).join()) toursBlancsCedes += 1;
+        const groupeDe = new Map(entries.map((e) => [e.registrationId, e.tieGroup] as const));
+        const paire = (x: string, y: string) => [x, y].sort().join("|");
+        const reparation = new Set(avant.echanges.map((e) => paire(e.deplace, e.avec)));
+        for (const e of apres.echanges.slice(avant.echanges.length)) {
+          expect(e.contrainte, cas).toBe("meme-equipe-d-origine");
+          expect(groupeDe.get(e.deplace), cas).toBe(groupeDe.get(e.avec));
+          expect(reparation.has(paire(e.deplace, e.avec)), cas).toBe(false);
+        }
+        expect(apres.echanges.slice(0, avant.echanges.length), cas).toEqual(avant.echanges);
+        expect(rejouer(avant.leaves, apres.echanges.slice(avant.echanges.length)), cas).toEqual(
+          idsDe(apres.leaves),
+        );
+      }
+      expect(reculs).toBeGreaterThan(300);
+      expect(toursBlancsCedes).toBeGreaterThan(100);
+    },
+    VERROU,
+  );
+
+  it(
+    "3 000 petites catégories : le meilleur placement que les ex æquo permettent, tours blancs compris, jamais moins",
+    () => {
+      let compares = 0;
+      let mieuxQueParStatut = 0;
+      for (const [nom, graine, tirer] of [
+        [
+          "séries d'ex æquo",
+          20261217,
+          (n: number, rng: () => number) => tableauAuHasard(n, rng, 1 + Math.floor(rng() * 3)),
+        ],
+        ["grands groupes d'ex æquo", 20261218, tableauAGrandsGroupes],
+      ] as const) {
+        const rng = mulberry(graine);
+        for (let essai = 0; essai < 1500; essai++) {
+          const n = 4 + Math.floor(rng() * 14);
+          const entries = tirer(n, rng);
+          const taille = tailleDe(n);
+          const avant = applySeedingPlan(entries, taille, SANS_TIRAGE, SANS_RECHERCHE);
+          const parStatut = applySeedingPlan(
+            entries,
+            taille,
+            SANS_TIRAGE,
+            RANG_SPORTIF_SEEDING_PLAN,
+          );
+          const apres = applySeedingPlan(entries, taille, SANS_TIRAGE, EX_AEQUO_AVANT_TIRAGE);
+          const possible = meilleurPossible(avant.leaves, avant.echanges, 20_000, false);
+          if (possible === null) continue;
+          compares += 1;
+          const obtenu = rencontresDOrigine(apres.leaves);
+          const cas = `${nom} ${essai}, ${n} inscrits`;
+          expect(compare(obtenu, possible), cas).toBeLessThanOrEqual(0);
+          expect(compare(obtenu, rencontresDOrigine(parStatut.leaves)), cas).toBeLessThanOrEqual(0);
+          if (compare(obtenu, rencontresDOrigine(parStatut.leaves)) < 0) mieuxQueParStatut += 1;
+        }
+      }
+      expect(compares).toBeGreaterThan(2000);
+      expect(mieuxQueParStatut).toBeGreaterThan(50);
+    },
+    VERROU,
+  );
 });

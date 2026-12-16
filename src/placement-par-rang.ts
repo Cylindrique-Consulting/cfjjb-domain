@@ -39,6 +39,16 @@ export const RANG_SPORTIF_SEEDING_PLAN: SeedingPlan = {
   separationRecherchee: { name: "meme-equipe-d-origine", enabled: true, key: "origin-team" },
 };
 
+export const RANG_SPORTIF_EX_AEQUO_AVANT_TIRAGE_SEEDING_PLAN: SeedingPlan = {
+  ...RANG_SPORTIF_SEEDING_PLAN,
+  separationRecherchee: {
+    name: "meme-equipe-d-origine",
+    enabled: true,
+    key: "origin-team",
+    exemptionsEntreExAequo: true,
+  },
+};
+
 export const CRITERES_DE_DEPARTAGE = [
   "absolut",
   "general",
