@@ -65,6 +65,7 @@ export type SeparationRecherchee = {
   readonly name: string;
   readonly enabled: boolean;
   readonly key: SeparationKey;
+  readonly exemptionsEntreExAequo?: boolean;
 };
 
 export type SeedingPlan = {
@@ -198,7 +199,7 @@ export function describeSeedingPlan(plan: SeedingPlan = DEFAULT_SEEDING_PLAN): s
     ),
     ...(plan.separationRecherchee !== undefined
       ? [
-          `4. séparation recherchée / ${plan.separationRecherchee.name} : ${plan.separationRecherchee.key}, rencontre la plus tardive possible, échanges entre ex æquo de même statut seulement, sans dégrader aucune séparation du plan (${state(plan.separationRecherchee.enabled)})`,
+          `4. séparation recherchée / ${plan.separationRecherchee.name} : ${plan.separationRecherchee.key}, rencontre la plus tardive possible, ${plan.separationRecherchee.exemptionsEntreExAequo === true ? "échanges entre ex æquo, un tour blanc pouvant changer de main entre eux" : "échanges entre ex æquo de même statut seulement"}, sans dégrader aucune séparation du plan (${state(plan.separationRecherchee.enabled)})`,
         ]
       : []),
   ];
@@ -1239,6 +1240,7 @@ function eloignerExactement(
   obtenu: readonly number[],
   echanges: EchangeDeSeparation[],
   nom: string,
+  exemptionsEntreExAequo: boolean,
 ): void {
   const size = depart.length;
   const finale = Math.round(Math.log2(size));
@@ -1268,7 +1270,6 @@ function eloignerExactement(
   const interdites = new Set(echangesDeLaReparation.map((e) => paireDe(e.deplace, e.avec)));
   const lies = new Set(echangesDeLaReparation.flatMap((e) => [e.deplace, e.avec]));
 
-  // Les classes (groupe d'ex æquo, statut au premier tour) et les athlètes qui comptent.
   const exempte = (f: number): boolean => (depart[f ^ 1] ?? null) === null;
   const classes = new Map<string, number>();
   const classeDe = new Array<number>(size).fill(-1);
@@ -1277,7 +1278,7 @@ function eloignerExactement(
   for (let f = 0; f < size; f++) {
     const l = depart[f] ?? null;
     if (l === null || !mobile(l, f)) continue;
-    const cle = `${l.tieGroup}|${exempte(f)}`;
+    const cle = exemptionsEntreExAequo ? `${l.tieGroup}` : `${l.tieGroup}|${exempte(f)}`;
     const classe = classes.get(cle) ?? classes.size;
     classes.set(cle, classe);
     classeDe[f] = classe;
@@ -1525,8 +1526,7 @@ function eloignerExactement(
  *
  * La recherche ne touche à rien de ce que les séparations du plan ont décidé :
  * - #1 et #2 ne bougent jamais (§4 : « Il protège d'abord #1, puis #2 ») ;
- * - aucun tour blanc ne change de main : les deux athlètes ont le même statut au premier
- *   tour ; aucune position figée ne bouge ;
+ * - aucune position figée ne bouge ;
  * - aucune paire en défaut d'une contrainte du plan n'apparaît, ne disparaît ni ne change
  *   d'athlètes : quand une séparation impérative est impossible, la paire que la
  *   réparation a laissée ensemble reste celle-là ;
@@ -1550,6 +1550,7 @@ function eloignerEntreExAequo(
   const recherche = plan.separationRecherchee;
   const size = out.length;
   if (recherche === undefined || !recherche.enabled || size < 4) return;
+  const exemptionsEntreExAequo = recherche.exemptionsEntreExAequo === true;
   const finale = Math.round(Math.log2(size));
   const contraintes = plan.constraints.filter((c) => c.enabled);
   const figees = pinnedLeaves(out, plan.pins);
@@ -1667,7 +1668,7 @@ function eloignerEntreExAequo(
       if (f === feuille || !mobile(f)) continue;
       const c = out[f] as BracketEntry;
       if (c.tieGroup !== b.tieGroup) continue;
-      if (exempte(f) !== exempte(feuille)) continue;
+      if (!exemptionsEntreExAequo && exempte(f) !== exempte(feuille)) continue;
       if (dejaEchangees.has(paireDe(b.registrationId, c.registrationId))) continue;
       candidats.push(f);
     }
@@ -1731,6 +1732,7 @@ function eloignerEntreExAequo(
     eloignement,
     echanges,
     recherche.name,
+    exemptionsEntreExAequo,
   );
 }
 

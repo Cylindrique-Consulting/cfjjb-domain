@@ -1542,6 +1542,49 @@ aucun backfill de base n'est requis ; les résultats historiques ne sont pas mod
   cette version avant le prochain événement kids No-Gi, ou accepter de rester sur
   l'ancien seuil tant que l'épingle n'est pas montée.
 
+## Release v0.45.0 : entre ex æquo, un tour blanc peut changer de main (CFJJB-541)
+
+Guide de génération des tableaux v1.3, §2 : « Deux athlètes ayant exactement le même score sont
+sportivement ex æquo. Le système utilise d'abord cette liberté pour mieux séparer les équipes. Si
+plusieurs ordres restent équivalents, il effectue un tirage aléatoire. » Les tours blancs vont
+ensuite aux mieux classés (§4). Entre ex æquo, l'ordre, et donc qui reçoit le tour blanc, est
+libre jusqu'au tirage. La séparation recherchée de v0.36.0 et v0.37.0 n'échangeait que deux ex
+æquo de même statut au premier tour : une restriction qui n'est pas dans le guide.
+
+Open de Guilherand-Granges No-Gi (13/12/2026), Bleue / Adulte / Homme / Leve, 18 inscrits dans
+32 : #3 (Ghost Arena A) et #14 (Ghost Arena B), exemptés tous les deux, se rencontraient à leur
+premier combat. Le seul ex æquo exempté de #14, #13, était dans la moitié de son coéquipier de
+Ghost Arena B ; #15 à #18, ex æquo de #14 mais sans tour blanc, étaient exclus.
+
+| Ce qui change                                     | Rôle                                                                                               |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `SeparationRecherchee.exemptionsEntreExAequo`     | facultatif, faux par défaut : deux ex æquo s'échangent quel que soit leur statut au premier tour   |
+| `RANG_SPORTIF_EX_AEQUO_AVANT_TIRAGE_SEEDING_PLAN` | `RANG_SPORTIF_SEEDING_PLAN` avec l'option : à passer par le consommateur, derrière un interrupteur |
+| `RANG_SPORTIF_SEEDING_PLAN`                       | inchangé : un consommateur qui ne change pas de plan garde le placement de v0.44.0                 |
+
+- **Avec l'option**, la recherche locale et la recherche exacte des petites catégories échangent
+  deux ex æquo même si l'un a un tour blanc et l'autre non. Le nombre de tours blancs et les
+  positions vides ne changent pas : seul leur bénéficiaire change, et toujours entre ex æquo.
+- **Inchangé** : #1 et #2 ne bougent jamais et gardent leur tour blanc ; aucune paire en défaut
+  d'une contrainte du plan n'apparaît, ne disparaît ni ne change d'athlètes ; aucun échange de la
+  réparation n'est défait ; chaque bloc de chaque tour garde ses scores ; le rang affiché ne change
+  pas ; l'échange est nommé `meme-equipe-d-origine` comme avant.
+- **Sur le tableau du ticket**, #14 prend la place de #15, son ex æquo le plus proche qui éloigne :
+  #3 et #14 ne peuvent plus se rencontrer qu'en demi-finale. C'est l'échange que la CFJJB a fait à
+  la main le 10/12.
+- **Verrou** (`tests/equipe-d-origine.test.ts`) : le tableau du ticket et son témoin, le tableau de
+  cinq où #3 cède son tour blanc à #5, #1 et #2 immobiles ; 3 000 tableaux au hasard (seuls des ex
+  æquo changent de place, rien de ce que le plan a décidé ne change, les rencontres ne font que
+  reculer) ; 3 000 petites catégories comparées à une énumération exhaustive des permutations
+  entre ex æquo, tours blancs compris : jamais moins bien, et jamais moins bien que sans l'option.
+
+### Pour les consommateurs
+
+- `cfjjb-platform` : épingler `v0.45.0` et passer `RANG_SPORTIF_EX_AEQUO_AVANT_TIRAGE_SEEDING_PLAN`
+  au placement par rang derrière un interrupteur. Sans changement de plan, rien ne bouge.
+- `cfjjb-competition-day` : rien à faire. Il ne lit que des types de `placement-par-rang`, et
+  le plan de l'absolut (`ABSOLUT_RANG_SPORTIF_SEEDING_PLAN`) n'a pas de séparation recherchée.
+
 ## Pureté, vérifiée et non recommandée
 
 `eslint.config.mjs` interdit `node:*`, `fs`, `path`, `crypto`, `react`, `react-dom`,
