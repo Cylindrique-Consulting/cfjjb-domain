@@ -6,6 +6,7 @@ import {
   type SchedulableCategory,
 } from "../src/planning-generator";
 import {
+  GENERATOR_UNKNOWN_DURATION_SECONDS,
   buildSizingPanel,
   evaluateTatamiCount,
   projectCategories,
@@ -105,6 +106,71 @@ describe("projectCategories", () => {
       classeNonResolue: 2,
       dureeInconnue: 4,
     });
+  });
+
+  it("sans unknownDurationSeconds, une durée inconnue reste écartée et dureeParDefaut vaut 0", () => {
+    const rows = [
+      ...inscriptions(3, { ageGroup: "U11", weightClass: "Pena", belt: "white" }),
+      ...inscriptions(2, { ageGroup: "U11", weightClass: "Pena", belt: "grey" }),
+    ];
+    const projection = projectCategories(rows, SHARED);
+    expect(projection.categories.map((c) => c.belt)).toEqual(["grey"]);
+    expect(projection.rejections.dureeInconnue).toBe(3);
+    expect(projection.dureeParDefaut).toBe(0);
+  });
+
+  it("avec unknownDurationSeconds, garde les durées inconnues à cette durée et les compte à part (CFJJB-567)", () => {
+    const rows = [
+      ...inscriptions(3, { ageGroup: "U11", weightClass: "Pena", belt: "white" }),
+      ...inscriptions(2, { ageGroup: "U9", weightClass: "Pena", belt: "orange" }),
+      ...inscriptions(2, { ageGroup: "U11", weightClass: "Pena", belt: "grey" }),
+      ...inscriptions(2, { ageGroup: "Adulte", weightClass: "Pena" }),
+      ...inscriptions(1, { ageGroup: "master", weightClass: "Pena" }),
+    ];
+    const projection = projectCategories(rows, {
+      ...SHARED,
+      unknownDurationSeconds: GENERATOR_UNKNOWN_DURATION_SECONDS,
+    });
+    const duree = new Map(projection.categories.map((c) => [c.belt, c.fightTimeSeconds]));
+    expect(duree).toEqual(
+      new Map([
+        ["white", 300],
+        ["orange", 300],
+        ["grey", 240],
+        ["blue", 360],
+      ]),
+    );
+    expect(projection.categories.find((c) => c.belt === "white")?.competitorCount).toBe(3);
+    expect(projection.dureeParDefaut).toBe(5);
+    expect(projection.rejections).toEqual({
+      colonnesManquantes: 0,
+      ageNonResolu: 1,
+      classeNonResolue: 0,
+      dureeInconnue: 0,
+    });
+  });
+
+  it("buildSizingPanel transmet unknownDurationSeconds : les combats gardés entrent dans le total", () => {
+    const rows = inscriptions(4, { ageGroup: "U11", weightClass: "Leve", belt: "white" });
+    const sans = buildSizingPanel(rows, {
+      ...SHARED,
+      bufferSeconds: 0,
+      dayStartMs: JOUR,
+      dayEndMs: JOUR + DEUX_HEURES,
+    });
+    const avec = buildSizingPanel(rows, {
+      ...SHARED,
+      bufferSeconds: 0,
+      dayStartMs: JOUR,
+      dayEndMs: JOUR + DEUX_HEURES,
+      unknownDurationSeconds: GENERATOR_UNKNOWN_DURATION_SECONDS,
+    });
+    expect(sans.fightCount).toBe(0);
+    expect(sans.projection.rejections.dureeInconnue).toBe(4);
+    expect(avec.categoryCount).toBe(1);
+    expect(avec.fightCount).toBeGreaterThan(0);
+    expect(avec.totalFightSeconds).toBe(avec.fightCount * 300);
+    expect(avec.projection.dureeParDefaut).toBe(4);
   });
 
   it("rend le format RÉELLEMENT appliqué, et le repli quand la poule est trop grosse", () => {
