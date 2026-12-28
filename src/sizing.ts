@@ -75,13 +75,17 @@ export type CategoryProjection = {
   readonly categories: readonly VirtualCategory[];
   readonly breakdown: FillBreakdown;
   readonly rejections: SizingRejections;
+  readonly dureeParDefaut: number;
 };
+
+export const GENERATOR_UNKNOWN_DURATION_SECONDS = 300;
 
 export type ProjectionOptions = {
   readonly thirdPlaceMode: ThirdPlaceMode;
   readonly formatTable?: Partial<FormatByAgeGroup>;
   readonly maxPoolSize?: number;
   readonly seed?: string;
+  readonly unknownDurationSeconds?: number;
 };
 
 function drawFights(draw: CategoryDraw): {
@@ -108,6 +112,7 @@ export function projectCategories(
   let ageNonResolu = 0;
   let classeNonResolue = 0;
   let dureeInconnue = 0;
+  let dureeParDefaut = 0;
 
   type Groupe = {
     key: string;
@@ -140,11 +145,13 @@ export function projectCategories(
       classeNonResolue++;
       continue;
     }
-    const fightTimeSeconds = getFightDurationSeconds(belt, ageGroup, discipline);
-    if (fightTimeSeconds === null) {
+    const dureeConnue = getFightDurationSeconds(belt, ageGroup, discipline);
+    const fightTimeSeconds = dureeConnue ?? opts.unknownDurationSeconds;
+    if (fightTimeSeconds === undefined) {
       dureeInconnue++;
       continue;
     }
+    if (dureeConnue === null) dureeParDefaut++;
 
     const key = sizingTupleKey({
       discipline,
@@ -217,6 +224,7 @@ export function projectCategories(
     categories,
     breakdown,
     rejections: { colonnesManquantes, ageNonResolu, classeNonResolue, dureeInconnue },
+    dureeParDefaut,
   };
 }
 

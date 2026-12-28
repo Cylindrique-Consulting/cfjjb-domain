@@ -1585,6 +1585,39 @@ Ghost Arena B ; #15 à #18, ex æquo de #14 mais sans tour blanc, étaient exclu
 - `cfjjb-competition-day` : rien à faire. Il ne lit que des types de `placement-par-rang`, et
   le plan de l'absolut (`ABSOLUT_RANG_SPORTIF_SEEDING_PLAN`) n'a pas de séparation recherchée.
 
+## Release v0.46.0 : le dimensionnement peut compter une durée inconnue comme au tirage (CFJJB-567)
+
+`getFightDurationSeconds` rend `null` pour les ceintures enfants sans durée au référentiel
+(blanche U7 à U13, orange U7 et U9, verte U7 à U11). `projectCategories` écarte ces inscriptions
+et les compte dans `rejections.dureeInconnue`. Le générateur de tableaux de `cfjjb-platform`, lui,
+les garde à 300 secondes par combat. Le dimensionnement annonçait donc moins de combats que le
+tirage n'en produisait : sur la compétition du ticket, 171 combats projetés pour 231
+générés, les 60 d'écart venant tous de ces inscriptions.
+
+| Ce qui change                              | Rôle                                                                               |
+| ------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `ProjectionOptions.unknownDurationSeconds` | facultatif : une durée inconnue prend cette valeur au lieu d'écarter l'inscription |
+| `CategoryProjection.dureeParDefaut`        | nombre d'inscriptions gardées à cette durée ; toujours `0` sans l'option           |
+| `GENERATOR_UNKNOWN_DURATION_SECONDS` (300) | la valeur du générateur, à passer par le consommateur derrière un interrupteur     |
+
+- **Sans l'option**, rien ne change : l'inscription est écartée et comptée dans
+  `rejections.dureeInconnue`, comme en v0.45.0.
+- **Avec l'option**, l'inscription entre dans sa catégorie, ses combats comptent dans
+  `buildSizingPanel` (`fightCount`, `totalFightSeconds`, recommandation de tapis) avec la durée
+  donnée, et `rejections.dureeInconnue` vaut `0`. Une durée connue n'est jamais remplacée. Les
+  autres rejets (colonnes manquantes, tranche d'âge ou classe hors référentiel) sont inchangés.
+- **Verrou** (`tests/sizing.test.ts`) : sans l'option, blanche U11 reste écartée ; avec, blanche
+  U11 et orange U9 prennent 300 s, grise U11 garde 240 s et bleue adulte 360 s ; le panneau
+  compte les combats gardés à 300 s.
+
+### Pour les consommateurs
+
+- `cfjjb-platform` : épingler `v0.46.0` et passer `unknownDurationSeconds:
+GENERATOR_UNKNOWN_DURATION_SECONDS` au dimensionnement derrière un interrupteur. Le nouveau champ
+  `dureeParDefaut` est obligatoire dans `CategoryProjection` : les objets de test typés
+  `SizingPanel` doivent le porter.
+- `cfjjb-competition-day` : rien à faire, il n'utilise pas `sizing`.
+
 ## Pureté, vérifiée et non recommandée
 
 `eslint.config.mjs` interdit `node:*`, `fs`, `path`, `crypto`, `react`, `react-dom`,
